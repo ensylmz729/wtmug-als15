@@ -114,7 +114,7 @@ const state = {
   role: 'host',   // 'host' | 'guest'
   running: false,
   useSensors: false,
-  
+
   // Skorlar
   scoreSelf: 0,
   scoreOpp: 0,
@@ -180,7 +180,7 @@ async function requestSensorPermissions() {
   if (granted) {
     window.addEventListener('deviceorientation', handleOrientation);
     window.addEventListener('devicemotion', handleMotion);
-    
+
     // Gerçek sensör verisi akıyor mu 400ms kontrol et (Masaüstü Chrome'da event boş dönebilir)
     await new Promise((r) => setTimeout(r, 400));
     if (sensorData.hasData) {
@@ -214,47 +214,64 @@ function handleOrientation(e) {
 
   // Telefon yatay (Landscape) tutulduğunda:
   // Sağ alt köşeyi aşağı yatırmak / sola yatırmak ekran yönüne göre beta eksenini değiştirir.
-  const isLandscapeRight = (window.screen.orientation && window.screen.orientation.angle === 270);
-  const dirSign = isLandscapeRight ? -1 : 1;
+  const angle = (window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
+  const dirSign = (angle === 270 || angle === -90) ? -1 : 1;
 
   // Kalibre edilmiş fark (Otomatik merkeze çekme YOKTUR, açıya birebir bağlıdır)
-  let deltaBeta = (sensorData.rawBeta - sensorData.baseBeta) * dirSign;
-  
+  const deltaBeta = (sensorData.rawBeta - sensorData.baseBeta) * dirSign;
+
   // ±35 derecelik eğimi [-1, +1] raket yatay pozisyonuna eşle
   const maxTilt = 35;
   state.paddleX = Math.max(-1, Math.min(1, deltaBeta / maxTilt));
   state.paddleAngle = state.paddleX; // Vuruş anındaki sağ/sol yönelimi
 
   // İleri eğim hızı (Telefonun üst kısmını öne doğru devirme / itme)
-  let deltaGamma = Math.abs(sensorData.rawGamma - sensorData.lastGamma);
+  const deltaGamma = Math.abs(sensorData.rawGamma - sensorData.lastGamma);
   sensorData.lastGamma = sensorData.rawGamma;
 
-  if (deltaGamma > 14) {
-    triggerSwing(Math.min(1.8, deltaGamma / 18));
+  if (deltaGamma > 8) {
+    triggerSwing(Math.min(1.8, Math.max(0.85, deltaGamma / 12)));
   }
 }
 
 function handleMotion(e) {
   if (!state.useSensors || !state.running) return;
-  const acc = e.acceleration || e.accelerationIncludingGravity;
-  if (!acc) return;
+  const acc = e.acceleration;
+  const accGrav = e.accelerationIncludingGravity;
 
-  // Telefon yatayken üst kısmını ileri itme ivmesi (Z ekseni öne itiş)
-  // Sadece sağa/sola yatırmanın (Y ekseni yerçekimi değişimi) yanlış vuruş tetiklememesi için Z ekseni izlenir.
-  const forwardAcc = Math.abs(acc.z || 0);
-  const meterPct = Math.min(100, (forwardAcc / 15) * 100);
+  // Linear ivme alanları null gelebildiğinde yerçekimi dâhil ivmeden sapmayı ölç
+  let forwardMag = 0;
+  const hasLinear = acc && (acc.z !== null || acc.x !== null || acc.y !== null);
+
+  if (hasLinear) {
+    forwardMag = Math.max(
+      Math.abs(acc.z || 0),
+      Math.abs(acc.x || 0) * 0.85,
+      Math.abs(acc.y || 0) * 0.7
+    );
+  } else if (accGrav) {
+    const gx = accGrav.x || 0;
+    const gy = accGrav.y || 0;
+    const gz = accGrav.z || 0;
+    const totalMag = Math.hypot(gx, gy, gz);
+    forwardMag = Math.abs(totalMag - 9.81);
+  } else {
+    return;
+  }
+
+  const meterPct = Math.min(100, (forwardMag / 10) * 100);
   document.getElementById('swing-meter-fill').style.width = `${meterPct}%`;
 
-  // Eşik değeri aşıldığında vuruş tetikle
-  if (forwardAcc > 11.5) {
-    const power = Math.min(1.8, Math.max(0.85, forwardAcc / 13));
+  // İleri itme eşiği (daha rahat vuruş için 5.5)
+  if (forwardMag > 5.5) {
+    const power = Math.min(1.8, Math.max(0.85, forwardMag / 7.5));
     triggerSwing(power);
   }
 }
 
 function enableDesktopFallback() {
   const canvas = document.getElementById('game-canvas');
-  
+
   // Fare / Dokunmatik hareketi ile yatay raket konumu
   const moveHandler = (clientX) => {
     if (!state.running || state.useSensors) return;
@@ -298,7 +315,7 @@ function startHostFlow() {
 
   const roomId = generateRoomId();
   document.getElementById('host-peer-id').textContent = roomId;
-  
+
   const qrContainer = document.getElementById('qrcode-container');
   qrContainer.innerHTML = '';
   new QRCode(qrContainer, {
@@ -396,7 +413,7 @@ function handlePeerMessage(msg) {
   if (msg.type === 'paddle') {
     // Rakibin sağ-sol konumu bize göre aynalanır (-msg.x)
     state.oppX = -msg.x;
-  } 
+  }
   else if (msg.type === 'hit') {
     // Rakip topa vurdu: X ve Z eksenleri aynalanır, Y (yükseklik) korunur!
     sound.playHit(msg.power);
@@ -515,19 +532,19 @@ function serveBall(toOpponent = true) {
 // ============================================================================
 function triggerSwing(power) {
   const now = performance.now();
-  if (now - sensorData.lastSwingTime < 350) return; // Çift tetikleme koruması
+  if (now - sensorData.lastSwingTime < 250) return; // Çift tetikleme koruması
   sensorData.lastSwingTime = now;
 
-  // Top oyuncunun vuruş penceresinde mi? (z: -0.15 ile 0.28 arası ve bize doğru geliyorsa)
+  // Top oyuncunun vuruş penceresinde mi? (z: -0.25 ile 0.44 arası ve bize doğru geliyorsa)
   const b = state.ball;
-  if (!b.active || b.vz >= 0 || b.z > 0.30 || b.z < -0.18) {
-    return; // Top henüz uzaktayken sallanırsa ceza kesilmez, sadece boşa sallanmış olur
+  if (!b.active || b.vz >= 0 || b.z > 0.44 || b.z < -0.25) {
+    return;
   }
 
-  // Raket ile top yatayda aynı hizada mı? (Tolerans: 0.34 birim)
+  // Raket ile top yatayda aynı hizada mı? (Tolerans: 0.45 birim)
   const horizontalDiff = Math.abs(b.x - state.paddleX);
 
-  if (horizontalDiff <= 0.34) {
+  if (horizontalDiff <= 0.45) {
     // DOĞRU VURUŞ!
     sound.playHit(power);
     if (navigator.vibrate) navigator.vibrate(45); // Dokunsal titreşim
@@ -698,14 +715,14 @@ const ctx = canvas.getContext('2d');
 function project3D(x, y, z) {
   const w = canvas.width;
   const h = canvas.height;
-  
+
   // Perspektif ölçeği: z=0 (yakın) -> 1.0, z=1 (uzak) -> 0.48
   const scale = 1 - (z * 0.52);
-  
+
   const tableBottomY = h * 0.84;
   const tableTopY = h * 0.36;
   const screenYBase = tableBottomY - (z * (tableBottomY - tableTopY));
-  
+
   const halfTableWidthNear = w * 0.36;
   const screenX = (w / 2) + (x * halfTableWidthNear * scale);
   const screenY = screenYBase - (y * h * 0.35 * scale);

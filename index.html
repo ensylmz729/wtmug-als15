@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>P2P Masa Tenisi PWA</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- WebRTC (PeerJS), QR Üretici ve QR Okuyucu Kütüphaneleri -->
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+</head>
+<body>
+
+  <!-- YATAY EKRAN UYARISI (Sadece dikey tutulduğunda görünür) -->
+  <div id="rotate-warning" class="overlay hidden">
+    <div class="card">
+      <div class="rotate-icon">📱🔄</div>
+      <h2>Telefonu Yan Çevirin</h2>
+      <p>Raket kontrolü için cihazınızı yatay (Landscape) konuma getirin.</p>
+    </div>
+  </div>
+
+  <!-- 1. ANA MENÜ EKRANI -->
+  <div id="menu-screen" class="screen active">
+    <div class="card main-card">
+      <h1>🏓 P2P Masa Tenisi</h1>
+      <p class="subtitle">Jiroskop & İvmeölçer Destekli • Sunucusuz WebRTC</p>
+      
+      <div class="mode-buttons">
+        <button id="btn-single" class="btn primary">🤖 Tek Oyunculu (Bota Karşı)</button>
+        <button id="btn-host" class="btn secondary">📡 İki Oyunculu: Oda Kur</button>
+        <button id="btn-join" class="btn secondary">📷 İki Oyunculu: Odaya Katıl</button>
+      </div>
+
+      <div class="info-box">
+        <small>💡 <b>Nasıl Oynanır:</b> Telefonu yatay tutun. Raketi sağa/sola kaydırmak için telefonu sağa/sola yatırın. Top size yaklaştığında telefonun üst kısmını hızla <b>ileri doğru itin</b> (vuruş).</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. ODA KURMA EKRANI (1. Oyuncu) -->
+  <div id="host-screen" class="screen hidden">
+    <div class="card">
+      <h2>Oda Kuruldu</h2>
+      <p>2. Oyuncunun kamerasıyla bu QR kodu okutmasını bekleyin:</p>
+      <div id="qrcode-container"></div>
+      <div class="id-display">
+        <span>Oda ID:</span>
+        <strong id="host-peer-id">Oluşturuluyor...</strong>
+      </div>
+      <button id="btn-cancel-host" class="btn danger">İptal Et</button>
+    </div>
+  </div>
+
+  <!-- 3. ODAYA KATILMA EKRANI (2. Oyuncu) -->
+  <div id="join-screen" class="screen hidden">
+    <div class="card">
+      <h2>Odaya Katıl</h2>
+      <div class="video-wrapper">
+        <video id="qr-video" playsinline></video>
+        <canvas id="qr-canvas" class="hidden"></canvas>
+      </div>
+      <p class="small-text">QR kodu kameraya gösterin veya Oda ID'sini girin:</p>
+      <div class="manual-join">
+        <input type="text" id="input-peer-id" placeholder="Oda ID (Örn: pp-1234)">
+        <button id="btn-connect-id" class="btn primary">Bağlan</button>
+      </div>
+      <button id="btn-cancel-join" class="btn danger">Geri Dön</button>
+    </div>
+  </div>
+
+  <!-- 4. KALİBRASYON / HAZIRLIK EKRANI -->
+  <div id="calib-screen" class="screen hidden">
+    <div class="card">
+      <h2>🎯 Raket Kalibrasyonu</h2>
+      <p>Telefonu yatay ve rahat vuruş pozisyonunuzda sabit tutun.</p>
+      <div class="countdown" id="calib-countdown">3</div>
+      <p class="small-text" id="sensor-status-text">Sensörler kontrol ediliyor...</p>
+    </div>
+  </div>
+
+  <!-- 5. OYUN EKRANI -->
+  <div id="game-screen" class="screen hidden">
+    <!-- Üst Bilgi Çubuğu (Skor ve Kontroller) -->
+    <div id="hud-top">
+      <div class="score-board">
+        <span class="player-tag">SEN: <strong id="score-self">0</strong></span>
+        <span class="vs">VS</span>
+        <span class="player-tag"><span id="opponent-label">RAKİP</span>: <strong id="score-opp">0</strong></span>
+      </div>
+      <div class="hud-actions">
+        <span id="control-badge" class="badge">Sensör Aktif</span>
+        <button id="btn-recalibrate" class="btn-small">🎯 Kalibre Et</button>
+        <button id="btn-quit" class="btn-small danger">Çıkış</button>
+      </div>
+    </div>
+
+    <!-- Ortada Uyarı / Geri Bildirim Mesajları ("Ters Taraf", "Geç Kaldın", "Sayı!") -->
+    <div id="game-feedback" class="feedback-banner hidden"></div>
+
+    <!-- 2.5D Oyun Alanı -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Alt Eksen ve Raket Konum Göstergesi -->
+    <div id="hud-bottom">
+      <div class="gauge-label">SOL</div>
+      <div class="gauge-track">
+        <div id="gauge-ball-marker" title="Topun X Konumu"></div>
+        <div id="gauge-paddle-marker" title="Raketin X Konumu"></div>
+      </div>
+      <div class="gauge-label">SAĞ</div>
+      <div id="swing-meter-container" title="İleri İtme Şiddeti">
+        <div id="swing-meter-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. MAÇ SONU EKRANI -->
+  <div id="gameover-screen" class="overlay hidden">
+    <div class="card">
+      <h1 id="winner-title">🏆 Kazandınız!</h1>
+      <p id="final-score-text">11 - 7</p>
+      <div class="mode-buttons">
+        <button id="btn-rematch" class="btn primary">🔄 Tekrar Oyna</button>
+        <button id="btn-home" class="btn secondary">🏠 Ana Menü</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

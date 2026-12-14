@@ -447,41 +447,30 @@ function handlePeerMessage(msg) {
     state.ball.active = true;
   }
   else if (msg.type === 'point_for_you') {
-  if (state.rallyResolved) return;
-
-  state.rallyResolved = true;
-  state.ball.active = false;
-
-  state.scoreSelf++;
-  updateScoreUI();
-
-  sound.playScore(true);
-
-  showFeedback(`Sayı! (${msg.reason})`, true, 1400);
-
-  if (!checkMatchEnd()) {
-    if (state.role === 'host') {
+    if (state.rallyResolved) return;
+    state.rallyResolved = true;
+    state.ball.active = false;
+    state.scoreSelf++;
+    updateScoreUI();
+    sound.playScore(true);
+    showFeedback(`Sayı! (${msg.reason})`, true, 1400);
+    if (!checkMatchEnd() && state.role === 'host') {
       scheduleNextServe(true);
     }
   }
-}
   else if (msg.type === 'serve') {
-  clearServeTimer();
-
-  state.rallyResolved = false;
-
-  state.ball.x = -msg.x;
-  state.ball.y = msg.y;
-  state.ball.z = 1.0 - msg.z;
-
-  state.ball.vx = -msg.vx;
-  state.ball.vy = msg.vy;
-  state.ball.vz = -Math.abs(msg.vz);
-
-  state.ball.bouncedOnMySide = false;
-  state.ball.bouncedOnOppSide = false;
-  state.ball.active = true;
-}
+    clearServeTimer();
+    state.rallyResolved = false;
+    state.ball.x = -msg.x;
+    state.ball.y = msg.y;
+    state.ball.z = 1.0 - msg.z;
+    state.ball.vx = -msg.vx;
+    state.ball.vy = msg.vy;
+    state.ball.vz = -Math.abs(msg.vz);
+    state.ball.bouncedOnMySide = false;
+    state.ball.bouncedOnOppSide = false;
+    state.ball.active = true;
+  }
   else if (msg.type === 'rematch') {
     resetMatch();
   }
@@ -615,28 +604,19 @@ function triggerSwing(power) {
 
 function handlePlayerMistake(reason) {
   if (state.rallyResolved) return;
-
   state.rallyResolved = true;
   state.ball.active = false;
-
   sound.playMiss();
-
   state.scoreOpp++;
   updateScoreUI();
-
   showFeedback(reason, false, 1500);
 
   if (state.mode === 'p2p') {
-    sendPeerMessage({
-      type: 'point_for_you',
-      reason: reason
-    });
+    sendPeerMessage({ type: 'point_for_you', reason: reason });
   }
 
   if (!checkMatchEnd()) {
-    if (state.mode === 'single') {
-      scheduleNextServe(false);
-    } else if (state.role === 'host') {
+    if (state.mode === 'single' || state.role === 'host') {
       scheduleNextServe(false);
     }
   }

@@ -460,8 +460,19 @@ function handlePeerMessage(msg) {
     updateScoreUI();
     sound.playScore(true);
     showFeedback(`Sayı! (${msg.reason})`, true, 1400);
-    if (!checkMatchEnd() && state.role === 'host') {
-      scheduleNextServe(true);
+    if (!checkMatchEnd()) {
+      if (state.role === 'host') {
+        scheduleNextServe(true);
+      } else {
+        // Guest: Host'un servis atmasını bekle, ama 3sn içinde gelmezse kendini toparla
+        clearServeTimer();
+        serveTimer = setTimeout(() => {
+          serveTimer = null;
+          if (state.running && !state.ball.active && !checkMatchEnd()) {
+            state.rallyResolved = false;
+          }
+        }, 3000);
+      }
     }
   }
   else if (msg.type === 'serve') {
@@ -627,7 +638,7 @@ function handlePlayerMistake(reason) {
 
   if (!checkMatchEnd()) {
     if (state.mode === 'single' || state.role === 'host') {
-      scheduleNextServe(false);
+      scheduleNextServe(true);
     }
   }
 }
@@ -643,7 +654,7 @@ function handleOpponentPointLoss(reason) {
 
   if (!checkMatchEnd()) {
     if (state.mode === 'single' || state.role === 'host') {
-      scheduleNextServe(true);
+      scheduleNextServe(false);
     }
   }
 }

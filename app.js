@@ -114,6 +114,7 @@ const state = {
   role: 'host',   // 'host' | 'guest'
   running: false,
   useSensors: false,
+  rallyResolved: false,
 
   // Skorlar
   scoreSelf: 0,
@@ -418,6 +419,7 @@ function handlePeerMessage(msg) {
     // Rakip topa vurdu: X ve Z eksenleri aynalanır, Y (yükseklik) korunur!
     sound.playHit(msg.power);
     state.oppSwingAnim = 1.0;
+    state.rallyResolved = false;
     state.ball.x = -msg.x;
     state.ball.y = msg.y;
     state.ball.z = 1.0 - msg.z; // Karşı uçtan (z ≈ 1) bize doğru (z -> 0)
@@ -430,14 +432,22 @@ function handlePeerMessage(msg) {
   }
   else if (msg.type === 'point_for_you') {
     // Rakip ıskaladı veya geç kaldı -> Bize sayı yazılır
+    if (state.rallyResolved) return;
+    state.rallyResolved = true;
+    state.ball.active = false;
     state.scoreSelf++;
     updateScoreUI();
     sound.playScore(true);
     showFeedback(`Sayı! (${msg.reason})`, true, 1400);
-    checkMatchEnd();
+    if (!checkMatchEnd() && state.role === 'host') {
+      setTimeout(() => {
+        if (state.running) serveBall(true);
+      }, 1600);
+    }
   }
   else if (msg.type === 'serve') {
     // Host servis attığında Guest aynalanmış topu alır
+    state.rallyResolved = false;
     state.ball.x = -msg.x;
     state.ball.y = msg.y;
     state.ball.z = 1.0 - msg.z;
@@ -491,6 +501,7 @@ function startMatch() {
 function resetMatch() {
   state.scoreSelf = 0;
   state.scoreOpp = 0;
+  state.rallyResolved = false;
   updateScoreUI();
   document.getElementById('gameover-screen').classList.add('hidden');
   state.running = true;
@@ -504,6 +515,7 @@ function resetMatch() {
 }
 
 function serveBall(toOpponent = true) {
+  state.rallyResolved = false;
   state.ball.x = 0;
   state.ball.y = 0.35;
   state.ball.z = toOpponent ? 0.15 : 0.85;
@@ -579,6 +591,8 @@ function triggerSwing(power) {
 }
 
 function handlePlayerMistake(reason) {
+  if (state.rallyResolved) return;
+  state.rallyResolved = true;
   state.ball.active = false;
   sound.playMiss();
   state.scoreOpp++;
@@ -590,13 +604,17 @@ function handlePlayerMistake(reason) {
   }
 
   if (!checkMatchEnd()) {
-    setTimeout(() => {
-      if (state.running) serveBall(false);
-    }, 1600);
+    if (state.mode === 'single' || state.role === 'host') {
+      setTimeout(() => {
+        if (state.running) serveBall(false);
+      }, 1600);
+    }
   }
 }
 
 function handleOpponentPointLoss(reason) {
+  if (state.rallyResolved) return;
+  state.rallyResolved = true;
   state.ball.active = false;
   sound.playScore(true);
   state.scoreSelf++;
@@ -604,9 +622,11 @@ function handleOpponentPointLoss(reason) {
   showFeedback(`Sayı! (${reason})`, true, 1500);
 
   if (!checkMatchEnd()) {
-    setTimeout(() => {
-      if (state.running) serveBall(true);
-    }, 1600);
+    if (state.mode === 'single' || state.role === 'host') {
+      setTimeout(() => {
+        if (state.running) serveBall(true);
+      }, 1600);
+    }
   }
 }
 
@@ -955,3 +975,6 @@ document.getElementById('btn-rematch').addEventListener('click', () => {
   }
   resetMatch();
 });
+```[cite: 3]
+
+Bu kodu `app.js` olarak kaydedip (ve `sw.js` önbellek sürümünü güncelleyip) GitHub'a yükledikten sonra P2P maçta sayı aldığınızda akışın nasıl çalıştığını test edebiliriz.

@@ -109,6 +109,8 @@ const sound = new SoundEngine();
 // 3. OYUN DURUMU VE SABİTLER
 // ============================================================================
 const WIN_SCORE = 11;
+let serveTimer = null;
+
 const state = {
   mode: 'single', // 'single' | 'p2p'
   role: 'host',   // 'host' | 'guest'
@@ -145,6 +147,23 @@ const state = {
     active: false
   }
 };
+
+function clearServeTimer() {
+  if (serveTimer !== null) {
+    clearTimeout(serveTimer);
+    serveTimer = null;
+  }
+}
+
+function scheduleNextServe(toOpponent) {
+  clearServeTimer();
+  serveTimer = setTimeout(() => {
+    serveTimer = null;
+    if (state.running && !checkMatchEnd()) {
+      serveBall(toOpponent);
+    }
+  }, 1600);
+}
 
 // ============================================================================
 // 4. SENSÖR YÖNETİMİ (JİROSKOP & İVMEÖLÇER + MASAÜSTÜ YEDEK)
@@ -398,6 +417,7 @@ function setupPeerEvents() {
   });
 
   conn.on('close', () => {
+    clearServeTimer();
     alert('Rakip bağlantısı kesildi.');
     returnToMenu();
   });
@@ -417,6 +437,7 @@ function handlePeerMessage(msg) {
   }
   else if (msg.type === 'hit') {
     // Rakip topa vurdu: X ve Z eksenleri aynalanır, Y (yükseklik) korunur!
+    clearServeTimer();
     sound.playHit(msg.power);
     state.oppSwingAnim = 1.0;
     state.rallyResolved = false;
@@ -440,13 +461,12 @@ function handlePeerMessage(msg) {
     sound.playScore(true);
     showFeedback(`Sayı! (${msg.reason})`, true, 1400);
     if (!checkMatchEnd() && state.role === 'host') {
-      setTimeout(() => {
-        if (state.running) serveBall(true);
-      }, 1600);
+      scheduleNextServe(true);
     }
   }
   else if (msg.type === 'serve') {
     // Host servis attığında Guest aynalanmış topu alır
+    clearServeTimer();
     state.rallyResolved = false;
     state.ball.x = -msg.x;
     state.ball.y = msg.y;
@@ -499,6 +519,7 @@ function startMatch() {
 }
 
 function resetMatch() {
+  clearServeTimer();
   state.scoreSelf = 0;
   state.scoreOpp = 0;
   state.rallyResolved = false;
@@ -515,6 +536,7 @@ function resetMatch() {
 }
 
 function serveBall(toOpponent = true) {
+  clearServeTimer();
   state.rallyResolved = false;
   state.ball.x = 0;
   state.ball.y = 0.35;
@@ -605,9 +627,7 @@ function handlePlayerMistake(reason) {
 
   if (!checkMatchEnd()) {
     if (state.mode === 'single' || state.role === 'host') {
-      setTimeout(() => {
-        if (state.running) serveBall(false);
-      }, 1600);
+      scheduleNextServe(false);
     }
   }
 }
@@ -623,15 +643,14 @@ function handleOpponentPointLoss(reason) {
 
   if (!checkMatchEnd()) {
     if (state.mode === 'single' || state.role === 'host') {
-      setTimeout(() => {
-        if (state.running) serveBall(true);
-      }, 1600);
+      scheduleNextServe(true);
     }
   }
 }
 
 function checkMatchEnd() {
   if (state.scoreSelf >= WIN_SCORE || state.scoreOpp >= WIN_SCORE) {
+    clearServeTimer();
     state.running = false;
     const won = state.scoreSelf >= WIN_SCORE;
     document.getElementById('winner-title').textContent = won ? '🏆 Tebrikler, Kazandınız!' : '😔 Maçı Kaybettiniz';
@@ -940,6 +959,7 @@ function showFeedback(text, isSuccess = false, duration = 1200) {
 }
 
 function returnToMenu() {
+  clearServeTimer();
   state.running = false;
   stopCamera();
   if (peer) {
@@ -977,4 +997,4 @@ document.getElementById('btn-rematch').addEventListener('click', () => {
 });
 ```[cite: 3]
 
-Bu kodu `app.js` olarak kaydedip (ve `sw.js` önbellek sürümünü güncelleyip) GitHub'a yükledikten sonra P2P maçta sayı aldığınızda akışın nasıl çalıştığını test edebiliriz.
+Test ettikten sonra hâlâ donma olursa **tüm sayfa/butonlar mı kilitleniyor** yoksa **sadece top mu hareket etmiyor** paylaşabilir misin?
